@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squeek Wheel Watch</title>
+<style>
+:root{--bg:#0b0b0f;--card:#14141b;--line:#262633;--text:#ecebf5;--mut:#8b8aa0;--blue:#6cc4ff;--gold:#f5b942;--ok:#3ddc97;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:ui-monospace,Menlo,Consolas,monospace;padding:20px}
+main{max-width:760px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:13px;margin-bottom:20px}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px;text-align:center}
+.pill{display:inline-block;padding:6px 16px;border-radius:999px;font-weight:700;letter-spacing:.08em;border:1px solid currentColor}
+.running{color:var(--ok)}.idle{color:var(--gold)}.offline{color:var(--bad)}
+.emoji{font-size:54px;margin:8px 0}
+.emoji.spin{animation:spin 1s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.msg{color:var(--mut);font-size:14px;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:14px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.lbl{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.val{font-size:24px;margin-top:6px;color:var(--blue)}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:10px}
+.bar>div{height:100%;width:0;background:var(--blue);transition:width .6s}
+a{color:var(--blue);word-break:break-all}
+.row{font-size:13px;color:var(--mut);margin-top:8px}
+footer{color:var(--mut);font-size:12px;margin-top:22px;line-height:1.6}
+</style>
+</head>
+<body>
+<main>
+  <h1>🐹 Squeek Wheel Watch</h1>
+  <div class="sub">Live view of Squeektoshi's wheel and Sepolia settlement. Community project.</div>
+
+  <section class="hero">
+    <span id="pill" class="pill offline">LOADING</span>
+    <div><span id="emoji" class="emoji">🐹</span></div>
+    <div id="msg" class="msg">Fetching data...</div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><div class="lbl">Speed (RPM)</div><div class="val" id="rpm">--</div></div>
+    <div class="card"><div class="lbl">Block height</div><div class="val" id="height">--</div></div>
+    <div class="card"><div class="lbl">Total work units</div><div class="val" id="work">--</div></div>
+    <div class="card"><div class="lbl">Settled through round</div><div class="val" id="round">--</div></div>
+  </section>
+
+  <section class="card">
+    <div class="lbl">Progress to next block</div>
+    <div class="val" id="pct">--</div>
+    <div class="bar"><div id="fill"></div></div>
+    <div class="row">Settlement queue: <span id="queue">--</span></div>
+    <div class="row">Last settlement tx: <span id="tx">--</span></div>
+    <div class="row">Data freshness: <span id="fresh">--</span> &middot; updated <span id="upd">--</span></div>
+  </section>
+
+  <footer>
+    Data: <a href="https://api.squeekchain.com/v1/status">api.squeekchain.com/v1/status</a> (Sepolia testnet, refreshes every 15 s).
+    Block progress is derived as blockProgress / 1,000,000,000. Testnet values have no monetary value.
+    Independent community project made for the Squeekchain Buildooooor badge. Not an official Squeekchain product.
+  </footer>
+</main>
+
+<script>
+var API = "https://api.squeekchain.com/v1/status";
+var $ = function (id) { return document.getElementById(id); };
+var lastGood = null;
+
+function fmt(n) { return Number(n).toLocaleString("en-US"); }
+
+function render(d, stale) {
+  var m = d.measurement || {};
+  var a = (d.builder && d.builder.anchor) || {};
+  var q = d.settlementQueue || {};
+  var rpm = (Number(m.rpmMilli) || 0) / 1000;
+  var offline = stale || m.freshness !== "online";
+  var running = !offline && (m.coreStatus === "RUNNING" || rpm > 0);
+
+  var pill = $("pill");
+  pill.className = "pill " + (offline ? "offline" : running ? "running" : "idle");
+  pill.textContent = offline ? "OFFLINE" : running ? "SPINNING" : "IDLE";
+  $("emoji").className = "emoji" + (running ? " spin" : "");
+  $("emoji").textContent = offline ? "\u2753" : running ? "\uD83C\uDFA1" : "\uD83D\uDE34";
+  $("msg").textContent = offline
+    ? "Live feed unavailable. Showing last known values."
+    : running
+      ? "Squeektoshi is running. Work is being recorded."
+      : "Squeektoshi is resting. No new work right now.";
+
+  $("rpm").textContent = rpm.toFixed(1);
+  $("height").textContent = a.blockHeight ? fmt(a.blockHeight) : "--";
+  $("work").textContent = m.cumulativeWorkUnits ? fmt(m.cumulativeWorkUnits) : "--";
+  $("round").textContent = a.settledThroughRound ? fmt(a.settledThroughRound) : "--";
+
+  var pct = a.blockProgress ? Math.min(100, Number(a.blockProgress) / 1e9 * 100) : 0;
+  $("pct").textContent = pct.toFixed(1) + "%";
+  $("fill").style.width = pct + "%";
+
+  $("queue").textContent = q.state || "unknown";
+  if (a.transactionHash) {
+    var h = a.transactionHash;
+    var link = document.createElement("a");
+    link.href = "https://sepolia.etherscan.io/tx/" + h;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = h.slice(0, 10) + "..." + h.slice(-8);
+    $("tx").textContent = "";
+    $("tx").appendChild(link);
+  }
+  $("fresh").textContent = offline ? "stale/offline" : (m.freshness || "unknown");
+  $("upd").textContent = d.generatedAt ? new Date(d.generatedAt).toLocaleTimeString() : "--";
+}
+
+function load() {
+  fetch(API, { cache: "no-store" })
+    .then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    })
+    .then(function (d) {
+      if (d.schemaVersion !== 1) throw new Error("Unexpected schema");
+      lastGood = d;
+      render(d, false);
+    })
+    .catch(function () {
+      if (lastGood) render(lastGood, true);
+      else {
+        $("pill").textContent = "ERROR";
+        $("msg").textContent = "Could not load Squeekchain data. Retrying...";
+      }
+    });
+}
+
+load();
+setInterval(load, 15000);
+</script>
+</body>
+</html>
